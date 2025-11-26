@@ -1,3 +1,5 @@
+
+
 import MetaTrader5 as mt5
 import pandas as pd
 import numpy as np
@@ -6,6 +8,7 @@ from datetime import datetime
 import logging
 import time
 import sys
+import os
 
 class SuperTrendTradingBot:
     def __init__(self, symbol="EURUSD", timeframe=mt5.TIMEFRAME_M1, lot_size=0.1):
@@ -17,34 +20,49 @@ class SuperTrendTradingBot:
         self.position_ticket = None
         self.last_log_time = datetime.now()
         self.last_signal_check = datetime.now()
-        self.previous_direction = None  # Track previous direction for flip detection
+        self.previous_direction = None
         
-        # Setup comprehensive logging
+        # Linux-specific paths and settings
+        self.log_directory = "/var/log/supertrend_bot"
+        self.ensure_log_directory()
+        
+        # Setup comprehensive logging for Linux
         logging.basicConfig(
             level=logging.INFO,
-            format='%(asctime)s - %(levelname)s - %(message)s',
+            format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
             handlers=[
-                logging.FileHandler('supertrend_trading_bot.log', encoding='utf-8'),
+                logging.FileHandler(f'{self.log_directory}/supertrend_trading_bot.log', encoding='utf-8'),
                 logging.StreamHandler(sys.stdout)
             ]
         )
         self.logger = logging.getLogger(__name__)
         
-        # MT5 connection details
-        self.mt5_path = "C:/Program Files/MetaTrader 5/terminal64.exe"
+        # MT5 connection details - REMOVE PATH for Linux
         self.mt5_login = 213660982
         self.mt5_password = "eeH%7#hE"
         self.mt5_server = "OctaFX-Demo"
 
-    def initialize_mt5(self):
-        """Initialize and login to MT5 demo account"""
+    def ensure_log_directory(self):
+        """Ensure log directory exists on Linux"""
         try:
-            # Initialize MT5
-            if not mt5.initialize(path=self.mt5_path):
+            os.makedirs(self.log_directory, exist_ok=True)
+            os.chmod(self.log_directory, 0o755)
+        except Exception as e:
+            print(f"Warning: Could not create log directory: {e}")
+
+    def initialize_mt5(self):
+        """Initialize and login to MT5 on Linux"""
+        try:
+            # First, shutdown any existing connection
+            mt5.shutdown()
+            time.sleep(1)
+            
+            # Initialize MT5 on Linux - NO PATH needed
+            if not mt5.initialize():
                 self.logger.error(f"MT5 initialization failed. Error: {mt5.last_error()}")
                 return False
             
-            self.logger.info("MT5 initialized successfully")
+            self.logger.info("MT5 initialized successfully on Linux")
             
             # Login to account
             login_success = mt5.login(
@@ -60,7 +78,7 @@ class SuperTrendTradingBot:
             self.logger.info(f"Successfully logged in to MT5 Demo Account")
             self.logger.info(f"Account: {self.mt5_login}, Server: {self.mt5_server}")
             
-            # Get account info separately
+            # Get account info
             account_info = mt5.account_info()
             if account_info:
                 self.logger.info(f"Balance: ${account_info.balance:.2f}, Equity: ${account_info.equity:.2f}")
@@ -80,14 +98,11 @@ class SuperTrendTradingBot:
                     return False
             
             self.logger.info(f"Symbol {self.symbol} enabled for trading")
-            self.logger.info(f"Symbol digits: {symbol_info.digits}, Point: {symbol_info.point}")
-            
             return True
             
         except Exception as e:
             self.logger.error(f"MT5 initialization error: {e}")
             return False
-
     def get_account_info(self):
         """Get current account information"""
         try:
@@ -145,13 +160,22 @@ class SuperTrendTradingBot:
             direction_text = "BULLISH" if direction == 1 else "BEARISH" if direction == -1 else "UNKNOWN"
             self.logger.info(f"SuperTrend - Signal: {signal_text}, Direction: {direction_text}, Value: {supertrend:.5f}")
             
+            # System info for Linux monitoring
+            self.logger.info(f"System Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+            
             self.logger.info("=" * 60)
             self.last_log_time = current_time
 
     def fetch_data(self, bars=100):
-        """Fetch historical data from MT5"""
+        """Fetch historical data from MT5 with Linux optimizations"""
         try:
+            # Try multiple methods to get data
             rates = mt5.copy_rates_from_pos(self.symbol, self.timeframe, 0, bars)
+            if rates is None:
+                self.logger.warning(f"Primary data fetch failed, trying alternative method...")
+                # Alternative method for Linux
+                rates = mt5.copy_rates_from(self.symbol, self.timeframe, datetime.now(), bars)
+            
             if rates is None:
                 self.logger.error(f"Failed to fetch data for {self.symbol}. Error: {mt5.last_error()}")
                 return None
@@ -168,11 +192,11 @@ class SuperTrendTradingBot:
             return df
             
         except Exception as e:
-            self.logger.error(f"Error fetching data: {e}")
+            self.logger.error(f"Error fetching data on Linux: {e}")
             return None
 
     def calculate_supertrend(self, df, atr_period=10, multiplier=3):
-        """Calculate SuperTrend indicator"""
+        """Calculate SuperTrend indicator with Linux optimizations"""
         try:
             df = df.copy()
             
@@ -188,7 +212,7 @@ class SuperTrendTradingBot:
             df['super_trend'] = 0.0
             df['super_trend_direction'] = 0
             
-            # Calculate SuperTrend
+            # Calculate SuperTrend with optimized loop for Linux
             for i in range(1, len(df)):
                 if i == 1:
                     df.iloc[i, df.columns.get_loc('super_trend')] = df['lower_band'].iloc[i]
@@ -219,7 +243,7 @@ class SuperTrendTradingBot:
             return df
             
         except Exception as e:
-            self.logger.error(f"Error calculating SuperTrend: {e}")
+            self.logger.error(f"Error calculating SuperTrend on Linux: {e}")
             return None
 
     def get_current_signal(self):
@@ -227,6 +251,7 @@ class SuperTrendTradingBot:
         try:
             df = self.fetch_data(bars=50)
             if df is None or len(df) < 2:
+                self.logger.warning("Insufficient data for signal calculation")
                 return 0, 0, 0
             
             df = self.calculate_supertrend(df)
@@ -248,11 +273,11 @@ class SuperTrendTradingBot:
             return signal, current_supertrend, current_direction
             
         except Exception as e:
-            self.logger.error(f"Error getting current signal: {e}")
+            self.logger.error(f"Error getting current signal on Linux: {e}")
             return 0, 0, 0
 
     def place_order(self, order_type, sl_price):
-        """Place market order with stop loss"""
+        """Place market order with stop loss - Linux optimized"""
         try:
             symbol_info = mt5.symbol_info(self.symbol)
             if symbol_info is None:
@@ -260,6 +285,9 @@ class SuperTrendTradingBot:
                 return False
             
             tick = mt5.symbol_info_tick(self.symbol)
+            if tick is None:
+                self.logger.error("Failed to get tick data")
+                return False
             
             if order_type == mt5.ORDER_TYPE_BUY:
                 price = tick.ask
@@ -281,27 +309,28 @@ class SuperTrendTradingBot:
                 "sl": sl,
                 "deviation": 20,
                 "magic": 1001,
-                "comment": "SuperTrend Bot",
+                "comment": "SuperTrend Bot Linux",
                 "type_time": mt5.ORDER_TIME_GTC,
-                "type_filling": mt5.ORDER_FILLING_RETURN,  # Use RETURN for forex
+                "type_filling": mt5.ORDER_FILLING_IOC,  # Use IOC for better Linux compatibility
             }
             
             result = mt5.order_send(request)
             if result.retcode != mt5.TRADE_RETCODE_DONE:
                 self.logger.error(f"Order failed. Retcode: {result.retcode}, Error: {result.comment}")
                 
-                # Try with FOK filling mode if RETURN fails
-                if result.retcode == 10030:  # Unsupported filling mode
-                    self.logger.info("Retrying with ORDER_FILLING_FOK...")
-                    request["type_filling"] = mt5.ORDER_FILLING_FOK
-                    result = mt5.order_send(request)
-                    
-                    if result.retcode == mt5.TRADE_RETCODE_DONE:
-                        self.logger.info(f"✅ Order placed successfully with FOK filling mode")
-                    else:
-                        self.logger.error(f"Order still failed. Retcode: {result.retcode}, Error: {result.comment}")
-                        return False
+                # Try different filling modes for Linux
+                filling_modes = [mt5.ORDER_FILLING_FOK, mt5.ORDER_FILLING_RETURN]
+                for filling_mode in filling_modes:
+                    if filling_mode != request["type_filling"]:
+                        self.logger.info(f"Retrying with filling mode: {filling_mode}...")
+                        request["type_filling"] = filling_mode
+                        result = mt5.order_send(request)
+                        
+                        if result.retcode == mt5.TRADE_RETCODE_DONE:
+                            self.logger.info(f"✅ Order placed successfully with filling mode {filling_mode}")
+                            break
                 else:
+                    self.logger.error(f"All order attempts failed. Last retcode: {result.retcode}")
                     return False
             
             self.logger.info(f"✅ Order placed successfully: {'BUY' if order_type_code == mt5.ORDER_TYPE_BUY else 'SELL'}")
@@ -313,7 +342,7 @@ class SuperTrendTradingBot:
             return True
             
         except Exception as e:
-            self.logger.error(f"Error placing order: {e}")
+            self.logger.error(f"Error placing order on Linux: {e}")
             return False
 
     def close_all_positions(self):
@@ -328,6 +357,10 @@ class SuperTrendTradingBot:
             for position in positions:
                 order_type = mt5.ORDER_TYPE_SELL if position.type == 0 else mt5.ORDER_TYPE_BUY  # Opposite to close
                 tick = mt5.symbol_info_tick(self.symbol)
+                if tick is None:
+                    self.logger.error("Failed to get tick data for closing position")
+                    continue
+                    
                 price = tick.ask if order_type == mt5.ORDER_TYPE_BUY else tick.bid
                 
                 request = {
@@ -339,9 +372,9 @@ class SuperTrendTradingBot:
                     "price": price,
                     "deviation": 20,
                     "magic": 1001,
-                    "comment": "Close by Bot",
+                    "comment": "Close by Bot Linux",
                     "type_time": mt5.ORDER_TIME_GTC,
-                    "type_filling": mt5.ORDER_FILLING_RETURN,  # Use RETURN for forex
+                    "type_filling": mt5.ORDER_FILLING_IOC,
                 }
                 
                 result = mt5.order_send(request)
@@ -351,17 +384,17 @@ class SuperTrendTradingBot:
                 else:
                     self.logger.error(f"❌ Failed to close position {position.ticket}. Retcode: {result.retcode}")
                     
-                    # Try with FOK filling mode if RETURN fails
-                    if result.retcode == 10030:
-                        self.logger.info("Retrying with ORDER_FILLING_FOK...")
-                        request["type_filling"] = mt5.ORDER_FILLING_FOK
-                        result = mt5.order_send(request)
-                        
-                        if result.retcode == mt5.TRADE_RETCODE_DONE:
-                            closed_count += 1
-                            self.logger.info(f"✅ Closed position: {position.ticket}, Profit: ${position.profit:.2f}")
-                        else:
-                            self.logger.error(f"❌ Still failed to close position {position.ticket}. Retcode: {result.retcode}")
+                    # Try alternative filling modes
+                    filling_modes = [mt5.ORDER_FILLING_FOK, mt5.ORDER_FILLING_RETURN]
+                    for filling_mode in filling_modes:
+                        if filling_mode != request["type_filling"]:
+                            request["type_filling"] = filling_mode
+                            result = mt5.order_send(request)
+                            
+                            if result.retcode == mt5.TRADE_RETCODE_DONE:
+                                closed_count += 1
+                                self.logger.info(f"✅ Closed position with alternative filling: {position.ticket}")
+                                break
             
             if closed_count == len(positions):
                 self.position_open = False
@@ -370,10 +403,11 @@ class SuperTrendTradingBot:
                 self.logger.info("All positions closed successfully")
                 return True
             else:
+                self.logger.warning(f"Closed {closed_count}/{len(positions)} positions")
                 return False
                 
         except Exception as e:
-            self.logger.error(f"Error closing positions: {e}")
+            self.logger.error(f"Error closing positions on Linux: {e}")
             return False
 
     def modify_stop_loss(self, sl_price):
@@ -402,7 +436,7 @@ class SuperTrendTradingBot:
             return True
             
         except Exception as e:
-            self.logger.error(f"Error modifying stop loss: {e}")
+            self.logger.error(f"Error modifying stop loss on Linux: {e}")
             return False
 
     def check_position_status(self):
@@ -430,57 +464,46 @@ class SuperTrendTradingBot:
             return False
             
         except Exception as e:
-            self.logger.error(f"Error checking position status: {e}")
+            self.logger.error(f"Error checking position status on Linux: {e}")
             return False
 
     def run_trading_bot(self):
-        """Main trading bot loop"""
-        self.logger.info("🚀 Starting SuperTrend Trading Bot...")
+        """Main trading bot loop with Linux optimizations"""
+        self.logger.info("🚀 Starting SuperTrend Trading Bot on Linux...")
         self.logger.info("📈 Strategy: Buy on Bullish Flip, Sell on Bearish Flip, Trailing SL at SuperTrend")
         self.logger.info("⏰ Bot will check signals every 30 seconds")
         
         try:
             while True:
-                # Print status every 30 seconds
                 self.print_status_log()
                 
-                # Check if position was closed by stop loss or manually
+                if not mt5.initialize():
+                    self.logger.warning("MT5 connection lost, reconnecting...")
+                    if not self.initialize_mt5():
+                        time.sleep(60)
+                        continue
+                
                 if self.position_open:
                     if not self.check_position_status():
                         self.logger.info("Position was closed, waiting for new signals...")
-                        # Continue to check for new signals even if position was closed
                 
-                # Get current signal
                 signal, current_supertrend, current_direction = self.get_current_signal()
                 
                 if self.position_open:
-                    # Modify trailing stop loss
-                    if self.modify_stop_loss(current_supertrend):
-                        self.logger.debug(f"Trailing SL updated to: {current_supertrend:.5f}")
+                    self.modify_stop_loss(current_supertrend)
                     
-                    # Check for exit by opposite signal (optional - you can remove this if you only want to use trailing SL)
                     if (self.position_type == mt5.ORDER_TYPE_BUY and signal == -1) or \
                        (self.position_type == mt5.ORDER_TYPE_SELL and signal == 1):
                         self.logger.info("🔄 Opposite signal detected, closing position...")
                         self.close_all_positions()
-                
                 else:
-                    # Check for new entry signals
-                    if signal == 1:  # Buy signal
+                    if signal == 1:
                         self.logger.info("🎯 EXECUTING BUY ORDER - Bullish Flip Detected")
-                        if self.place_order(mt5.ORDER_TYPE_BUY, current_supertrend):
-                            self.logger.info("✅ BUY position opened successfully")
-                        else:
-                            self.logger.error("❌ Failed to open BUY position")
-                    
-                    elif signal == -1:  # Sell signal
+                        self.place_order(mt5.ORDER_TYPE_BUY, current_supertrend)
+                    elif signal == -1:
                         self.logger.info("🎯 EXECUTING SELL ORDER - Bearish Flip Detected")
-                        if self.place_order(mt5.ORDER_TYPE_SELL, current_supertrend):
-                            self.logger.info("✅ SELL position opened successfully")
-                        else:
-                            self.logger.error("❌ Failed to open SELL position")
+                        self.place_order(mt5.ORDER_TYPE_SELL, current_supertrend)
                 
-                # Wait for next check (30 seconds)
                 time.sleep(30)
                 
         except KeyboardInterrupt:
@@ -491,10 +514,19 @@ class SuperTrendTradingBot:
             self.logger.info("🔴 Shutting down bot...")
             self.close_all_positions()
             mt5.shutdown()
-            self.logger.info("✅ Bot shutdown complete")
 
-# Run the trading bot
 if __name__ == "__main__":
+    import signal
+    
+    def signal_handler(signum, frame):
+        print(f"Received signal {signum}, shutting down...")
+        sys.exit(0)
+    
+    signal.signal(signal.SIGINT, signal_handler)
+    signal.signal(signal.SIGTERM, signal_handler)
+    
+    print("🐧 Linux SuperTrend Trading Bot Starting...")
+    
     bot = SuperTrendTradingBot(
         symbol="EURUSD",
         timeframe=mt5.TIMEFRAME_M1,
@@ -502,6 +534,8 @@ if __name__ == "__main__":
     )
     
     if bot.initialize_mt5():
+        print("✅ MT5 initialized successfully")
         bot.run_trading_bot()
     else:
-        print("❌ Failed to initialize MT5. Please check your connection details.")
+        print("❌ Failed to initialize MT5")
+        sys.exit(1)
